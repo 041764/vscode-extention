@@ -2,6 +2,8 @@
 
 # Comment Translator (CPA)
 
+English | [简体中文](README.zh-CN.md)
+
 Translate code comments with **your own CPA / LLM gateway** — Anthropic Messages or OpenAI Chat Completions — and insert the translation right under the original comment.
 
 Works with any gateway that speaks one of those two protocols: a self-hosted proxy, LiteLLM, one-api, an internal Claude/OpenAI relay, etc.
@@ -71,7 +73,7 @@ Example result:
 
 ```ts
 // Load configuration from disk
-// 从磁盘加载配置 [translated]
+// 从磁盘加载配置
 const cfg = load();
 ```
 
@@ -110,13 +112,13 @@ Unknown language ids fall back to the file extension.
 ```bash
 npm install
 npm run compile
-npm test          # 36 tests: scanner, renderer, retries, both protocols against a mock gateway
+npm test          # 53 tests: scanner, renderer, retries, both protocols against a mock gateway
 ```
 
 Press `F5` in VS Code to launch an Extension Development Host.
 
 ```bash
-npm run package   # produces comment-translator-llw-0.1.1.vsix
+npm run package   # produces comment-translator-llw-<version>.vsix
 ```
 
 ## Notes & limitations

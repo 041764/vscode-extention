@@ -7,3 +7,4 @@ node_modules/**
 .gitignore
 *.vsix
 assets/icon.svg
+README.zh-CN.md
