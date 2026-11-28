@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7c3aed"/>
+      <stop offset="1" stop-color="#c026d3"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#g)"/>
+  <path d="M24 30h80a8 8 0 0 1 8 8v44a8 8 0 0 1-8 8H62l-18 14v-14H24a8 8 0 0 1-8-8V38a8 8 0 0 1 8-8z" fill="#ffffff" fill-opacity="0.14"/>
+  <g fill="#ffffff" font-family="DejaVu Sans Mono, monospace">
+    <text x="32" y="58" font-size="26" font-weight="700" letter-spacing="1">//</text>
+    <text x="64" y="60" font-size="34" font-weight="700">文</text>
+    <text x="96" y="58" font-size="22" font-weight="700">A</text>
+  </g>
+  <path d="M32 78h64" stroke="#ffffff" stroke-opacity="0.35" stroke-width="4" stroke-linecap="round"/>
+  <path d="M32 90h40" stroke="#ffffff" stroke-opacity="0.35" stroke-width="4" stroke-linecap="round"/>
+</svg>

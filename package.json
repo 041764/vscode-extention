@@ -1,0 +1,248 @@
+{
+  "name": "comment-translator",
+  "displayName": "Comment Translator (CPA)",
+  "description": "Translate code comments with your own Claude/OpenAI-compatible CPA gateway. Inserts the translation under each original comment, with one-click cleanup.",
+  "version": "0.1.0",
+  "publisher": "your-publisher-id",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Other"
+  ],
+  "keywords": [
+    "translate",
+    "comments",
+    "translation",
+    "llm",
+    "claude",
+    "openai",
+    "cpa"
+  ],
+  "icon": "assets/icon.png",
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "onCommand:commentTranslator.translateFile",
+    "onCommand:commentTranslator.translateSelection",
+    "onCommand:commentTranslator.removeTranslations",
+    "onCommand:commentTranslator.testConnection",
+    "onCommand:commentTranslator.setApiKey",
+    "onCommand:commentTranslator.clearApiKey",
+    "onCommand:commentTranslator.showLogs"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "commentTranslator.translateSelection",
+        "title": "Translate Comments Here",
+        "category": "Comment Translator"
+      },
+      {
+        "command": "commentTranslator.translateFile",
+        "title": "Translate All Comments in File",
+        "category": "Comment Translator"
+      },
+      {
+        "command": "commentTranslator.removeTranslations",
+        "title": "Remove Inserted Translations",
+        "category": "Comment Translator"
+      },
+      {
+        "command": "commentTranslator.testConnection",
+        "title": "Test Gateway Connection",
+        "category": "Comment Translator"
+      },
+      {
+        "command": "commentTranslator.setApiKey",
+        "title": "Set API Key",
+        "category": "Comment Translator"
+      },
+      {
+        "command": "commentTranslator.clearApiKey",
+        "title": "Clear Stored API Key",
+        "category": "Comment Translator"
+      },
+      {
+        "command": "commentTranslator.showLogs",
+        "title": "Show Logs",
+        "category": "Comment Translator"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "commentTranslator.translateSelection",
+          "when": "editorHasSelection",
+          "group": "1_modification@10"
+        },
+        {
+          "command": "commentTranslator.translateFile",
+          "group": "1_modification@11"
+        },
+        {
+          "command": "commentTranslator.removeTranslations",
+          "group": "1_modification@12"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "commentTranslator.translateSelection",
+        "key": "ctrl+alt+t",
+        "mac": "cmd+alt+t",
+        "when": "editorTextFocus"
+      }
+    ],
+    "configuration": {
+      "title": "Comment Translator",
+      "properties": {
+        "commentTranslator.protocol": {
+          "type": "string",
+          "enum": [
+            "anthropic",
+            "openai"
+          ],
+          "enumDescriptions": [
+            "Anthropic Messages API: POST {baseUrl}/v1/messages",
+            "OpenAI Chat Completions: POST {baseUrl}/v1/chat/completions"
+          ],
+          "default": "anthropic",
+          "description": "API protocol spoken by your gateway."
+        },
+        "commentTranslator.baseUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:18317",
+          "description": "Gateway base URL, e.g. https://your-cpa.example.com. Do not append /v1; the extension adds the protocol path."
+        },
+        "commentTranslator.apiKey": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "API key. Prefer **Comment Translator: Set API Key** (stored in SecretStorage). A non-empty value here overrides the stored key."
+        },
+        "commentTranslator.authStyle": {
+          "type": "string",
+          "enum": [
+            "both",
+            "x-api-key",
+            "bearer"
+          ],
+          "enumDescriptions": [
+            "Send both x-api-key and Authorization: Bearer",
+            "Send only x-api-key",
+            "Send only Authorization: Bearer"
+          ],
+          "default": "both",
+          "description": "How the API key is sent. Anthropic-native gateways usually want x-api-key; OpenAI-compatible ones want bearer."
+        },
+        "commentTranslator.model": {
+          "type": "string",
+          "default": "go/deepseek-v4.1-flash",
+          "description": "Model id passed to the gateway."
+        },
+        "commentTranslator.targetLanguage": {
+          "type": "string",
+          "default": "Chinese (Simplified)",
+          "description": "Language to translate comments into."
+        },
+        "commentTranslator.mode": {
+          "type": "string",
+          "enum": [
+            "insertBelow",
+            "replace",
+            "previewOnly"
+          ],
+          "enumDescriptions": [
+            "Keep the original comment and insert the translation on the next line.",
+            "Replace the comment text in place (original is lost, no marker).",
+            "Do not modify the file; open a side-by-side diff preview."
+          ],
+          "default": "insertBelow",
+          "description": "How translated comments are applied."
+        },
+        "commentTranslator.chunkSize": {
+          "type": "number",
+          "default": 40,
+          "minimum": 1,
+          "maximum": 200,
+          "description": "Maximum comments sent per request."
+        },
+        "commentTranslator.concurrency": {
+          "type": "number",
+          "default": 3,
+          "minimum": 1,
+          "maximum": 10,
+          "description": "Parallel requests used when a file has many comments."
+        },
+        "commentTranslator.maxTokens": {
+          "type": "number",
+          "default": 4096,
+          "description": "Maximum response tokens per request."
+        },
+        "commentTranslator.temperature": {
+          "type": "number",
+          "default": 0.2,
+          "minimum": 0,
+          "maximum": 2,
+          "description": "Sampling temperature."
+        },
+        "commentTranslator.requestTimeoutMs": {
+          "type": "number",
+          "default": 60000,
+          "description": "Per-request timeout in milliseconds."
+        },
+        "commentTranslator.maxCommentLength": {
+          "type": "number",
+          "default": 4000,
+          "description": "Skip comments longer than this many characters."
+        },
+        "commentTranslator.skipExistingTranslations": {
+          "type": "boolean",
+          "default": true,
+          "description": "Skip comments that already have an inserted translation below them."
+        },
+        "commentTranslator.skipLicenseHeaders": {
+          "type": "boolean",
+          "default": true,
+          "description": "Skip license/copyright headers at the top of the file."
+        },
+        "commentTranslator.insertMarker": {
+          "type": "boolean",
+          "default": true,
+          "description": "Tag inserted lines with a marker so they can be removed and are never re-translated."
+        },
+        "commentTranslator.markerText": {
+          "type": "string",
+          "default": "[translated]",
+          "description": "Marker text appended to inserted translation lines."
+        },
+        "commentTranslator.extraInstructions": {
+          "type": "string",
+          "default": "",
+          "description": "Extra prompt instructions, e.g. a domain glossary or tone."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "test": "npm run compile && node test/run.js",
+    "package": "vsce package"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.5.4"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/your-username/vscode-extention.git"
+  },
+  "bugs": {
+    "url": "https://github.com/your-username/vscode-extention/issues"
+  },
+  "homepage": "https://github.com/your-username/vscode-extention#readme"
+}
