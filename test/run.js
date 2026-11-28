@@ -653,6 +653,146 @@ async function main() {
     assert.equal(restored, '// a\nx();');
   });
 
+  await test('python docstrings are scanned as comments', () => {
+    const code = [
+      'def run(cfg):',
+      '    """Load the config.',
+      '',
+      '    Raises if the file is missing.',
+      '    """',
+      '    return cfg'
+    ].join('\n');
+    const lang = syntaxFor('python');
+    const { comments } = scanComments(code, lang);
+    assert.equal(comments.length, 1);
+    assert.equal(comments[0].isDocstring, true);
+    assert.equal(comments[0].text, 'Load the config.\nRaises if the file is missing.');
+  });
+
+  await test('module-level docstring is scanned too', () => {
+    const code = ['"""Module docs.', '', 'Details."""', 'import os'].join('\n');
+    const lang = syntaxFor('python');
+    const { comments } = scanComments(code, lang);
+    assert.equal(comments.length, 1);
+    assert.equal(comments[0].text, 'Module docs.\nDetails.');
+  });
+
+  await test('triple-quoted data strings are NOT treated as comments', () => {
+    const lang = syntaxFor('python');
+    const cases = [
+      'x = call("""multi\nline""")',
+      'SQL = """SELECT 1"""',
+      'msg = """a""" """b"""',
+      'd = {"""k""": 1}'
+    ];
+    for (const code of cases) {
+      const { comments } = scanComments(code, lang);
+      assert.equal(comments.length, 0, `should ignore: ${code}`);
+    }
+  });
+
+  await test('docstring translation is rendered with quotes, not #', () => {
+    const code = ['def run(cfg):', '    """Load the config."""', '    return cfg'].join('\n');
+    const lang = syntaxFor('python');
+    const { comments } = scanComments(code, lang);
+    const [group] = groupComments(comments, true);
+    const out = renderInsertedText(group, '加载配置。', lang, {
+      marker: false,
+      markerText: '',
+      wrapWidth: 80
+    });
+    assert.deepEqual(out, ['    """ 加载配置。 """']);
+    assert.ok(!out[0].includes('#'));
+  });
+
+  await test('multi-line docstring translation keeps the docstring shape', () => {
+    const code = ['def f():', '    """One.', '', '    Two.', '    """'].join('\n');
+    const lang = syntaxFor('python');
+    const { comments } = scanComments(code, lang);
+    const [group] = groupComments(comments, true);
+    const out = renderInsertedText(group, '第一行。\n第二行。', lang, {
+      marker: false,
+      markerText: '',
+      wrapWidth: 80
+    });
+    assert.deepEqual(out, ['    """ 第一行。', '    第二行。', '    """']);
+    // The result must re-scan as exactly one docstring.
+    const reparsed = scanComments(code.split('\n').slice(0, 1).concat(out).join('\n'), lang);
+    assert.equal(reparsed.comments.length, 1);
+    assert.equal(reparsed.comments[0].isDocstring, true);
+  });
+
+  await test('docstring replace mode keeps the quote style', () => {
+    const code = ['def run(cfg):', '    """Load the config."""', '    return cfg'].join('\n');
+    const lang = syntaxFor('python');
+    const { comments } = scanComments(code, lang);
+    assert.equal(renderReplacement(comments[0], '加载配置。', lang, '    '), '    """ 加载配置。 """');
+  });
+
+  // Mirrors dropAlreadyTranslated() in extension.ts.
+  const CJK = /[぀-ヿ㐀-䶿一-鿿가-힯]/;
+  function scriptOf(text) {
+    if (CJK.test(text)) return 'cjk';
+    if (/[A-Za-z]/.test(text)) return 'latin';
+    return 'other';
+  }
+  function looksTranslated(group) {
+    if (group.kind !== 'line') return false;
+    const lines = group.members.map((m) => m.text.trim()).filter(Boolean);
+    if (lines.length < 2) return false;
+    const scripts = lines.map(scriptOf);
+    if (scripts.some((s) => s === 'other')) return false;
+    const head = scripts[0];
+    const split = scripts.findIndex((s) => s !== head);
+    if (split <= 0) return false;
+    if (!scripts.slice(split).every((s) => s !== head)) return false;
+    return lines.slice(split).some((l) => l.length >= 2);
+  }
+
+  await test('re-running skips a single comment that already has a translation', () => {
+    const code = ['// Load the config', '// 加载配置', 'const x = 1;'].join('\n');
+    const lang = syntaxFor('typescript');
+    const { comments } = scanComments(code, lang);
+    const [group] = groupComments(comments, true);
+    assert.equal(looksTranslated(group), true);
+  });
+
+  await test('re-running skips a translated paragraph', () => {
+    const code = [
+      '// Load the config,',
+      '// then run it.',
+      '// 加载配置再运行。',
+      'const x = 1;'
+    ].join('\n');
+    const lang = syntaxFor('typescript');
+    const { comments } = scanComments(code, lang);
+    const [group] = groupComments(comments, true);
+    assert.equal(looksTranslated(group), true);
+  });
+
+  await test('a genuine multi-line comment is not mistaken for a translation', () => {
+    const cases = [
+      ['// Load the config,', '// then run it.'],
+      ['// Use the API v2', '// 返回 JSON 的接口', '// it never fails'],
+      ['// 读取配置', '// 然后运行']
+    ];
+    const lang = syntaxFor('typescript');
+    for (const lines of cases) {
+      const code = [...lines, 'const x = 1;'].join('\n');
+      const { comments } = scanComments(code, lang);
+      const [group] = groupComments(comments, true);
+      assert.equal(looksTranslated(group), false, lines.join(' / '));
+    }
+  });
+
+  await test('translating a fresh file twice in one pass is not blocked', () => {
+    const code = ['// a note', 'const x = 1;'].join('\n');
+    const lang = syntaxFor('typescript');
+    const { comments } = scanComments(code, lang);
+    const [group] = groupComments(comments, true);
+    assert.equal(looksTranslated(group), false);
+  });
+
   await test('python file round trip keeps comments and code intact', () => {
     const code = ['def f():', '    # do the thing', '    return 1'].join('\n');
     const out = applyInsertions(code, 'python', { 'do the thing': '执行操作' });

@@ -168,7 +168,61 @@ function chooseComments(
     }
     out.push(group);
   }
-  return out;
+  return dropAlreadyTranslated(out);
+}
+
+/**
+ * Without markers there is no explicit record of what was inserted, so infer
+ * it from the shape of the comment run: if the trailing lines are written in a
+ * different script than the lines before them, they are an inserted
+ * translation (a previous run). The whole run is then skipped so nothing is
+ * translated twice.
+ *
+ * This works for both shapes the extension produces: one translated line under
+ * a single comment, and one translated line under a merged paragraph.
+ */
+function dropAlreadyTranslated(groups: CommentGroup[]): CommentGroup[] {
+  return groups.filter((group) => !looksTranslated(group));
+}
+
+function scriptOf(text: string): 'latin' | 'cjk' | 'other' {
+  if (/[぀-ヿ㐀-䶿一-鿿가-힯]/.test(text)) {
+    return 'cjk';
+  }
+  if (/[A-Za-z]/.test(text)) {
+    return 'latin';
+  }
+  return 'other';
+}
+
+function looksTranslated(group: CommentGroup): boolean {
+  if (group.kind !== 'line') {
+    return false;
+  }
+  const lines = group.members.map((m) => m.text.trim()).filter(Boolean);
+  // A single comment line cannot be "original + translation".
+  if (lines.length < 2) {
+    return false;
+  }
+  const scripts = lines.map(scriptOf);
+  if (scripts.some((s) => s === 'other')) {
+    return false;
+  }
+  const head = scripts[0];
+  // Split into the leading run of `head` and whatever differs after it.
+  let firstDifferent = scripts.findIndex((s) => s !== head);
+  if (firstDifferent <= 0) {
+    // Either every line is the same script, or the very first line already
+    // differs (nothing to compare against).
+    return false;
+  }
+  const tail = scripts.slice(firstDifferent);
+  if (!tail.every((s) => s !== head)) {
+    return false;
+  }
+  // Require the differing tail to look like prose, not a stray identifier:
+  // at least one tail line has a couple of words' worth of characters.
+  return lines.slice(firstDifferent).some((line) => line.length >= 2);
 }
 
 interface LineSpan {

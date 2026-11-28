@@ -2,6 +2,22 @@
 
 All notable changes to this extension are documented here.
 
+## [0.3.0] - 2026-11-28
+
+### Added
+
+- Python (and friends) docstrings are translated. A triple-quoted string that
+  is a standalone statement counts as a docstring; a triple-quoted value in an
+  assignment, argument or dict does not.
+- Multi-line docstrings keep their shape: the translation is re-emitted as one
+  docstring, not one per line.
+
+### Fixed
+
+- Re-running a translation no longer translates the previous result again.
+  Without markers the extension now detects an inserted line by script change
+  (Latin original + CJK translation and vice versa) and skips that comment run.
+
 ## [0.2.0] - 2026-11-28
 
 ### Changed
