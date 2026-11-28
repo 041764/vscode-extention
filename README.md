@@ -1,4 +1,4 @@
-<img src="https://raw.githubusercontent.com/llwllw/vscode-extention/main/assets/icon.png" width="64" height="64" alt="">
+<img src="https://raw.githubusercontent.com/041764/vscode-extention/main/assets/icon.png" width="64" height="64" alt="">
 
 # Comment Translator (CPA)
 
