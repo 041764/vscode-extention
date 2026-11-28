@@ -13,7 +13,13 @@ const http = require('node:http');
 const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
-const { scanComments, renderInsertedLines, renderReplacement } = require(path.join(ROOT, 'out/comments.js'));
+const {
+  scanComments,
+  renderInsertedLines,
+  renderInsertedText,
+  renderReplacement,
+  groupComments
+} = require(path.join(ROOT, 'out/comments.js'));
 const { syntaxFor } = require(path.join(ROOT, 'out/languages.js'));
 const { complete, extractJsonPayload, endpointFor, normalizeBaseUrl } = require(path.join(ROOT, 'out/api.js'));
 const { translateComments } = require(path.join(ROOT, 'out/translator.js'));
@@ -491,22 +497,23 @@ async function main() {
 
   // Re-implements the extension's insertion logic without the vscode API so the
   // exact bytes that would be written are asserted here.
-  function applyInsertions(code, languageId, translationsByText) {
+  function applyInsertions(code, languageId, translationsByText, opts) {
     const lang = syntaxFor(languageId);
     const { comments } = scanComments(code, lang);
+    const groups = groupComments(comments, !(opts && opts.merge === false));
     const lines = code.split('\n');
     const inserts = new Map();
-    for (const comment of comments) {
-      const translated = translationsByText[comment.text];
+    for (const group of groups) {
+      const translated = translationsByText[group.text];
       if (!translated) {
         continue;
       }
-      const rendered = renderInsertedLines(comment, translated, lang, {
-        marker: true,
+      const rendered = renderInsertedText(group, translated, lang, {
+        marker: !!(opts && opts.marker),
         markerText: '[translated]',
         wrapWidth: 80
       });
-      inserts.set(comment.endLine, rendered);
+      inserts.set(group.endLine, rendered);
     }
     const out = [];
     lines.forEach((line, index) => {
@@ -536,60 +543,120 @@ async function main() {
       out,
       [
         '// Load configuration',
-        '// 加载配置 [translated]',
+        '// 加载配置',
         'const cfg = load();',
         '',
         'function run() {',
         '  // Guard against empty input',
-        '  // 防止输入为空 [translated]',
+        '  // 防止输入为空',
         '  if (!cfg) return;',
         '}'
       ].join('\n')
     );
   });
 
-  await test('re-running skips comments that already have a translation', () => {
-    const lang = syntaxFor('typescript');
-    const once = [
-      '// Load configuration',
-      '// 加载配置 [translated]',
-      'const cfg = load();'
-    ].join('\n');
-    const { comments } = scanComments(once, lang);
-    // The inserted line is a real comment, but the extension filters it by marker.
-    const marker = '[translated]';
-    const candidates = comments.filter((c, i) => {
-      const next = comments[i + 1];
-      // Mirrors chooseComments(): a comment is skipped when the next comment
-      // starts on the very next line and carries the marker.
-      const hasBelow = next && next.startLine === c.endLine + 1 && next.text.endsWith(marker);
-      return !hasBelow;
-    });
-    // Both are skipped: the first because a translation sits below it, the
-    // second because it *is* an inserted translation (extension rule).
-    const afterMarker = candidates.filter((c) => !c.text.endsWith(marker));
-    assert.deepEqual(afterMarker.map((c) => c.text), []);
-    assert.equal(comments[1].text, '加载配置 [translated]');
+  await test('no marker by default: translation is plain comment text', () => {
+    const code = '// install deps\nnpm ci';
+    const out = applyInsertions(code, 'javascript', { 'install deps': '安装依赖' });
+    assert.equal(out, '// install deps\n// 安装依赖\nnpm ci');
+    assert.ok(!out.includes('[translated]'));
   });
 
-  await test('removing marker lines restores the original file exactly', () => {
-    const original = '// a\nconst x = 1;\n  // b\n  const y = 2;';
-    const translated = original
-      .split('\n')
-      .flatMap((line) => (line.trim().startsWith('//') ? [line, line.replace(/\/\/ (.*)/, '// zh $1 [translated]')] : [line]))
-      .join('\n');
-    const restored = translated
+  await test('adjacent comment lines become one paragraph with one translation', () => {
+    const code = [
+      '// First read the config,',
+      '// then validate it before use.',
+      'const cfg = read();'
+    ].join('\n');
+    const out = applyInsertions(code, 'typescript', {
+      'First read the config, then validate it before use.': '先读取配置，再在使用前校验。'
+    });
+    assert.equal(
+      out,
+      [
+        '// First read the config,',
+        '// then validate it before use.',
+        '// 先读取配置，再在使用前校验。',
+        'const cfg = read();'
+      ].join('\n')
+    );
+  });
+
+  await test('a blank line between comments keeps them separate', () => {
+    const code = ['// alpha', '', '// beta'].join('\n');
+    const lang = syntaxFor('typescript');
+    const { comments } = scanComments(code, lang);
+    const groups = groupComments(comments, true);
+    assert.equal(groups.length, 2);
+    assert.deepEqual(groups.map((g) => g.text), ['alpha', 'beta']);
+  });
+
+  await test('grouping respects indentation changes', () => {
+    const code = ['  // inside', '// outside'].join('\n');
+    const lang = syntaxFor('typescript');
+    const { comments } = scanComments(code, lang);
+    assert.equal(groupComments(comments, true).length, 2);
+  });
+
+  await test('grouping can be turned off', () => {
+    const code = ['// a', '// b'].join('\n');
+    const lang = syntaxFor('typescript');
+    const { comments } = scanComments(code, lang);
+    const groups = groupComments(comments, false);
+    assert.equal(groups.length, 2);
+    assert.equal(groups[0].merged, false);
+  });
+
+  await test('a doc block stays its own group after a line comment', () => {
+    const code = ['// note', '/**', ' * Doc', ' */', 'const x = 1;'].join('\n');
+    const lang = syntaxFor('typescript');
+    const { comments } = scanComments(code, lang);
+    const groups = groupComments(comments, true);
+    assert.equal(groups.length, 2);
+    assert.equal(groups[1].kind, 'block');
+    assert.equal(groups[1].text, 'Doc');
+  });
+
+  await test('insertion lands below the whole group, not each line', () => {
+    const code = ['// one', '// two', '// three', 'call();'].join('\n');
+    const lang = syntaxFor('typescript');
+    const { comments } = scanComments(code, lang);
+    const groups = groupComments(comments, true);
+    assert.equal(groups.length, 1);
+    assert.equal(groups[0].endLine, 2);
+    const rendered = renderInsertedText(groups[0], '一二三', lang, {
+      marker: false,
+      markerText: '',
+      wrapWidth: 80
+    });
+    assert.deepEqual(rendered, ['// 一二三']);
+  });
+
+  await test('replace mode collapses a merged paragraph into one comment', () => {
+    const code = ['// one', '// two', 'call();'].join('\n');
+    const lang = syntaxFor('typescript');
+    const { comments } = scanComments(code, lang);
+    const [group] = groupComments(comments, true);
+    assert.equal(renderReplacement(group, '合并后', lang, group.indent), '// 合并后');
+    // The caller replaces startLine..endLine, so both original lines go away.
+    assert.equal(group.startLine, 0);
+    assert.equal(group.endLine, 1);
+  });
+
+  await test('marker mode still works for explicit removal', () => {
+    const out = applyInsertions('// a\nx();', 'typescript', { a: '甲' }, { marker: true });
+    assert.equal(out, '// a\n// 甲 [translated]\nx();');
+    const restored = out
       .split('\n')
       .filter((line) => !line.trimEnd().endsWith('[translated]'))
       .join('\n');
-    assert.equal(restored, original);
-    assert.ok(translated.includes('// zh b [translated]'));
+    assert.equal(restored, '// a\nx();');
   });
 
   await test('python file round trip keeps comments and code intact', () => {
     const code = ['def f():', '    # do the thing', '    return 1'].join('\n');
     const out = applyInsertions(code, 'python', { 'do the thing': '执行操作' });
-    assert.equal(out, ['def f():', '    # do the thing', '    # 执行操作 [translated]', '    return 1'].join('\n'));
+    assert.equal(out, ['def f():', '    # do the thing', '    # 执行操作', '    return 1'].join('\n'));
   });
 
   console.log(`\n${passed} passed, ${failed} failed\n`);

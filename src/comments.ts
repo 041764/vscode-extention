@@ -384,13 +384,21 @@ function markerSuffix(opts: RenderOptions): string {
   return opts.marker ? ' ' + opts.markerText : '';
 }
 
+/** Where a translation is attached: shared by single comments and groups. */
+export interface RenderTarget {
+  kind: 'line' | 'block';
+  indent: string;
+  prefix: string;
+  suffix: string;
+}
+
 /**
- * Render the lines to insert BELOW an existing comment. Every produced line
- * ends with the marker when markers are enabled, which makes removal a pure
- * line-deletion operation.
+ * Render the lines to insert BELOW an existing comment (or comment group).
+ * When `opts.marker` is set every produced line ends with the marker, which
+ * makes removal a pure line-deletion operation.
  */
-export function renderInsertedLines(
-  comment: CommentBlock,
+export function renderInsertedText(
+  comment: RenderTarget,
   translated: string,
   lang: LanguageSyntax,
   opts: RenderOptions
@@ -419,22 +427,121 @@ export function renderInsertedLines(
   );
 }
 
-/** Render a replacement for the comment itself (mode: replace). */
-export function renderReplacement(
+/** Convenience wrapper for a single scanned comment. */
+export function renderInsertedLines(
   comment: CommentBlock,
   translated: string,
   lang: LanguageSyntax,
+  opts: RenderOptions
+): string[] {
+  return renderInsertedText(comment, translated, lang, opts);
+}
+
+/**
+ * A run of comments that should receive ONE translation placed below the run.
+ * Adjacent line comments in the same block are treated as a single paragraph;
+ * block comments always stand alone.
+ */
+export interface CommentGroup {
+  members: CommentBlock[];
+  startLine: number;
+  endLine: number;
+  kind: 'line' | 'block';
+  indent: string;
+  prefix: string;
+  suffix: string;
+  isDoc: boolean;
+  /** text sent to the model */
+  text: string;
+  /** true when more than one comment was folded into one sentence */
+  merged: boolean;
+}
+
+function isContinuation(prev: CommentBlock, next: CommentBlock): boolean {
+  return (
+    prev.kind === 'line' &&
+    next.kind === 'line' &&
+    next.startLine === prev.endLine + 1 &&
+    next.prefix === prev.prefix &&
+    next.indent === prev.indent
+  );
+}
+
+/**
+ * Fold consecutive line comments into paragraphs so a comment block gets a
+ * single translation underneath it instead of one line each.
+ */
+export function groupComments(comments: CommentBlock[], merge: boolean): CommentGroup[] {
+  const groups: CommentGroup[] = [];
+  let run: CommentBlock[] = [];
+
+  const flush = () => {
+    if (run.length === 0) {
+      return;
+    }
+    const first = run[0];
+    const last = run[run.length - 1];
+    const merged = merge && run.length > 1;
+    const text = merged
+      ? run
+          .map((c) => c.text.trim())
+          .filter(Boolean)
+          .join(' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+      : run
+          .map((c) => c.text.trim())
+          .filter(Boolean)
+          .join('\n');
+    if (text) {
+      groups.push({
+        members: run,
+        startLine: first.startLine,
+        endLine: last.endLine,
+        kind: first.kind,
+        indent: first.indent,
+        prefix: first.prefix,
+        suffix: first.suffix,
+        isDoc: first.isDoc,
+        text,
+        merged
+      });
+    }
+    run = [];
+  };
+
+  for (const comment of comments) {
+    if (run.length === 0) {
+      run = [comment];
+      continue;
+    }
+    if (merge && isContinuation(run[run.length - 1], comment)) {
+      run.push(comment);
+      continue;
+    }
+    flush();
+    run = [comment];
+  }
+  flush();
+  return groups;
+}
+
+/** Render a replacement for the comment itself (mode: replace). */
+export function renderReplacement(
+  target: RenderTarget & { isDoc?: boolean },
+  translated: string,
+  _lang: LanguageSyntax,
   indent: string
 ): string {
   const pieces = wrapText(translated, 0);
   if (pieces.length === 0) {
     return '';
   }
-  if (comment.kind === 'line' || comment.prefix === '#' || comment.prefix === '--') {
-    return pieces.map((p) => indent + comment.prefix + ' ' + p).join('\n');
+  if (target.kind === 'line' || target.prefix === '#' || target.prefix === '--') {
+    return pieces.map((p) => indent + target.prefix + ' ' + p).join('\n');
   }
-  const start = comment.isDoc ? '/**' : comment.prefix;
-  const end = comment.suffix || '*/';
+  const start = target.isDoc ? '/**' : target.prefix;
+  const end = target.suffix || '*/';
   if (pieces.length === 1) {
     return indent + start + ' ' + safeBlockContent(pieces[0], end) + ' ' + end;
   }

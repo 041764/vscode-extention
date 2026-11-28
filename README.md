@@ -10,7 +10,8 @@ Works with any gateway that speaks one of those two protocols: a self-hosted pro
 
 - **Translate the whole file** or **only the selected lines** (`Ctrl+Alt+T` / `Cmd+Alt+T`, right-click menu, command palette).
 - **Insert below** (default), **replace in place**, or **preview only**.
-- Inserted lines carry a `[translated]` marker, so re-running skips them and one command removes them all.
+- Consecutive comment lines are treated as **one paragraph**: a single translation goes below the last line.
+- Clean by default — no marker text is appended to your file.
 - Built-in scanner understands comments in ~40 languages and does **not** mistake `"//"` inside strings, regexes or template literals for comments.
 - Skips shebangs, license headers, and directives such as `eslint-disable`, `@ts-ignore`, `noqa`.
 - Batched, concurrent requests with retry/backoff and a cancellable progress notification.
@@ -59,7 +60,7 @@ Some gateways only accept `x-api-key`, others only `Authorization: Bearer`.
 | --- | --- | --- |
 | Comment Translator: Translate Comments Here | `Ctrl+Alt+T` | Translate comments intersecting the selection |
 | Comment Translator: Translate All Comments in File | — | Translate every comment in the active file |
-| Comment Translator: Remove Inserted Translations | — | Delete all lines ending with the marker |
+| Comment Translator: Remove Inserted Translations | — | Delete all lines ending with the marker (needs `insertMarker`) |
 | Comment Translator: Test Gateway Connection | — | One tiny round-trip to your gateway |
 | Comment Translator: Set API Key | — | Store the key in SecretStorage |
 | Comment Translator: Clear Stored API Key | — | Remove it |
@@ -92,7 +93,8 @@ const cfg = load();
 | `maxCommentLength` | `4000` | Longer comments are skipped |
 | `skipExistingTranslations` | `true` | Skip comments already followed by a marker line |
 | `skipLicenseHeaders` | `true` | Skip copyright/license blocks near the top |
-| `insertMarker` | `true` | Enables safe re-runs and removal |
+| `mergeAdjacentComments` | `true` | Fold consecutive comment lines into one paragraph |
+| `insertMarker` | `false` | Append a marker so translations can be removed later |
 | `markerText` | `[translated]` | |
 | `extraInstructions` | `""` | Domain glossary / tone instructions |
 

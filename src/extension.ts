@@ -2,9 +2,11 @@ import * as vscode from 'vscode';
 import { AuthStyle, GatewayConfig, Protocol, complete, endpointFor } from './api';
 import {
   CommentBlock,
+  CommentGroup,
   RenderOptions,
   ScanResult,
-  renderInsertedLines,
+  groupComments,
+  renderInsertedText,
   renderReplacement,
   scanComments
 } from './comments';
@@ -32,6 +34,7 @@ interface Settings {
   skipLicenseHeaders: boolean;
   insertMarker: boolean;
   markerText: string;
+  mergeAdjacentComments: boolean;
   extraInstructions: string;
 }
 
@@ -73,8 +76,9 @@ async function readSettings(context: vscode.ExtensionContext): Promise<Settings>
     maxCommentLength: cfg.get<number>('maxCommentLength', 4000),
     skipExistingTranslations: cfg.get<boolean>('skipExistingTranslations', true),
     skipLicenseHeaders: cfg.get<boolean>('skipLicenseHeaders', true),
-    insertMarker: cfg.get<boolean>('insertMarker', true),
+    insertMarker: cfg.get<boolean>('insertMarker', false),
     markerText: cfg.get<string>('markerText', '[translated]'),
+    mergeAdjacentComments: cfg.get<boolean>('mergeAdjacentComments', true),
     extraInstructions: cfg.get<string>('extraInstructions', '')
   };
 }
@@ -120,37 +124,23 @@ function chooseComments(
   scan: ScanResult,
   settings: Settings,
   range: { startLine: number; endLine: number } | undefined
-): CommentBlock[] {
-  const marker = settings.markerText;
-  const lines = scan.comments;
-  const out: CommentBlock[] = [];
+): CommentGroup[] {
+  const marker = settings.markerText.trim();
+  const out: CommentGroup[] = [];
 
-  for (let i = 0; i < lines.length; i++) {
-    const comment = lines[i];
+  // Build the candidate list first: drop comments that must never be touched,
+  // then group whatever is left so adjacent lines become one paragraph.
+  const candidates: CommentBlock[] = [];
+  for (let i = 0; i < scan.comments.length; i++) {
+    const comment = scan.comments[i];
     if (range && (comment.endLine < range.startLine || comment.startLine > range.endLine)) {
       continue;
     }
-    const next = lines[i + 1];
-    const hasInsertedTranslation =
-      !!next &&
-      next.kind === 'line' &&
-      next.startLine === comment.endLine + 1 &&
-      comment.kind === 'line' &&
-      settings.insertMarker &&
-      next.text.endsWith(marker);
-
-    if (settings.skipExistingTranslations && hasInsertedTranslation) {
-      continue;
-    }
-    if (hasInsertedTranslation) {
-      continue;
-    }
-
     const normalized = comment.text.trim();
     if (!normalized) {
       continue;
     }
-    // Never re-translate a line this extension inserted earlier.
+    // Never re-translate text this extension inserted earlier.
     if (settings.insertMarker && marker && normalized.endsWith(marker)) {
       continue;
     }
@@ -169,14 +159,26 @@ function chooseComments(
     if (comment.kind === 'line' && !comment.prefix) {
       continue;
     }
-    out.push(comment);
+    candidates.push(comment);
+  }
+
+  for (const group of groupComments(candidates, settings.mergeAdjacentComments)) {
+    if (!group.text.trim()) {
+      continue;
+    }
+    out.push(group);
   }
   return out;
 }
 
-function codeContext(document: vscode.TextDocument, comment: CommentBlock): string {
-  const from = Math.max(0, comment.endLine + 1);
-  const to = Math.min(document.lineCount - 1, comment.endLine + 4);
+interface LineSpan {
+  startLine: number;
+  endLine: number;
+}
+
+function codeContext(document: vscode.TextDocument, span: LineSpan): string {
+  const from = Math.max(0, span.endLine + 1);
+  const to = Math.min(document.lineCount - 1, span.endLine + 4);
   const parts: string[] = [];
   for (let line = from; line <= to; line++) {
     const text = document.lineAt(line).text.trim();
@@ -185,7 +187,7 @@ function codeContext(document: vscode.TextDocument, comment: CommentBlock): stri
     }
   }
   if (parts.length === 0) {
-    for (let line = Math.max(0, comment.startLine - 3); line < comment.startLine; line++) {
+    for (let line = Math.max(0, span.startLine - 3); line < span.startLine; line++) {
       const text = document.lineAt(line).text.trim();
       if (text) {
         parts.push(text);
@@ -196,10 +198,10 @@ function codeContext(document: vscode.TextDocument, comment: CommentBlock): stri
   return joined.length > 400 ? joined.slice(0, 400) : joined;
 }
 
-function wrapWidthFor(comment: CommentBlock, lang: LanguageSyntax): number {
+function wrapWidthFor(span: { indent: string }, lang: LanguageSyntax): number {
   // Layout-independent estimate: assume an 80 column file with 4-space tabs.
   const tab = 4;
-  const budget = 80 - comment.indent.length * tab;
+  const budget = 80 - span.indent.length * tab;
   const prefixLen = (lang.lineTokens[0]?.length ?? 2) + 1;
   return Math.max(20, Math.min(120, budget - prefixLen));
 }
@@ -223,7 +225,7 @@ interface PreviewEntry {
 function buildEdits(
   document: vscode.TextDocument,
   lang: LanguageSyntax,
-  chosen: CommentBlock[],
+  chosen: CommentGroup[],
   translations: (string | undefined)[],
   settings: Settings,
   preview: PreviewEntry[]
@@ -238,19 +240,19 @@ function buildEdits(
   let replacements = 0;
 
   for (let i = chosen.length - 1; i >= 0; i--) {
-    const comment = chosen[i];
+    const group = chosen[i];
     const translated = translations[i]?.trim();
     if (!translated) {
       continue;
     }
-    const normalizedOriginal = comment.text.trim().replace(/\s+/g, ' ');
+    const normalizedOriginal = group.text.trim().replace(/\s+/g, ' ');
     const normalizedTranslated = translated.replace(/\s+/g, ' ');
     if (normalizedTranslated === normalizedOriginal) {
       continue;
     }
 
     if (settings.mode === 'previewOnly') {
-      for (let line = comment.startLine; line <= comment.endLine; line++) {
+      for (let line = group.startLine; line <= group.endLine; line++) {
         preview.push({
           line,
           original: document.lineAt(line).text,
@@ -261,13 +263,14 @@ function buildEdits(
     }
 
     if (settings.mode === 'replace') {
-      const indent = comment.indent;
-      const replacement = renderReplacement(comment, translated, lang, indent);
+      const replacement = renderReplacement(group, translated, lang, group.indent);
+      // Replace the whole comment run, not just its last line, so a merged
+      // paragraph collapses back into a single translated comment.
       const range = new vscode.Range(
-        comment.startLine,
-        comment.startColumn,
-        comment.endLine,
-        comment.endColumn
+        group.startLine,
+        0,
+        group.endLine,
+        document.lineAt(group.endLine).text.length
       );
       edits.push(vscode.TextEdit.replace(range, replacement));
       replacements++;
@@ -275,12 +278,12 @@ function buildEdits(
     }
 
     // insertBelow: prepend to the next line so the comment's own newline stays put.
-    const width = wrapWidthFor(comment, lang);
-    const lines = renderInsertedLines(comment, translated, lang, { ...render, wrapWidth: width });
+    const width = wrapWidthFor(group, lang);
+    const lines = renderInsertedText(group, translated, lang, { ...render, wrapWidth: width });
     if (lines.length === 0) {
       continue;
     }
-    const nextLine = comment.endLine + 1;
+    const nextLine = group.endLine + 1;
     const eol = document.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n';
     let anchor: vscode.Position;
     let text: string;
@@ -288,7 +291,7 @@ function buildEdits(
       anchor = new vscode.Position(nextLine, 0);
       text = lines.join(eol) + eol;
     } else {
-      anchor = new vscode.Position(comment.endLine, document.lineAt(comment.endLine).text.length);
+      anchor = new vscode.Position(group.endLine, document.lineAt(group.endLine).text.length);
       text = eol + lines.join(eol);
     }
     edits.push(vscode.TextEdit.insert(anchor, text));
@@ -486,8 +489,11 @@ async function showPreview(
 async function removeTranslations(editor: vscode.TextEditor): Promise<void> {
   const settings = await readSettings(contextHolder.require());
   const marker = settings.markerText.trim();
-  if (!marker) {
-    void vscode.window.showWarningMessage('commentTranslator.markerText is empty; cannot identify inserted lines.');
+  if (!settings.insertMarker || !marker) {
+    void vscode.window.showWarningMessage(
+      'insertMarker is off, so inserted lines cannot be told apart from real comments. ' +
+        'Use the editor undo (Ctrl+Z / Cmd+Z) right after translating instead.'
+    );
     return;
   }
   const document = editor.document;
