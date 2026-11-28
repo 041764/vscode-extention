@@ -1,8 +1,8 @@
 {
-  "name": "comment-translator",
+  "name": "comment-translator-llw",
   "displayName": "Comment Translator (CPA)",
   "description": "Translate code comments with your own Claude/OpenAI-compatible CPA gateway. Inserts the translation under each original comment, with one-click cleanup.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "llwllw",
   "license": "MIT",
   "engines": {

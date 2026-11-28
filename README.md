@@ -113,7 +113,7 @@ npm test          # 36 tests: scanner, renderer, retries, both protocols against
 Press `F5` in VS Code to launch an Extension Development Host.
 
 ```bash
-npm run package   # produces comment-translator-0.1.0.vsix
+npm run package   # produces comment-translator-llw-0.1.1.vsix
 ```
 
 ## Notes & limitations

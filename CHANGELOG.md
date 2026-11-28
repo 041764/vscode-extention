@@ -2,6 +2,13 @@
 
 All notable changes to this extension are documented here.
 
+## [0.1.1] - 2026-11-28
+
+### Changed
+
+- Extension id renamed to `comment-translator-llw`; `comment-translator` is
+  already taken on the Marketplace.
+
 ## [0.1.0] - 2026-11-28
 
 ### Added
