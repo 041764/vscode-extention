@@ -170,3 +170,4 @@ npx @vscode/vsce@4 publish patch
 ## License
 
 MIT
+probe
