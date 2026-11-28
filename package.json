@@ -3,7 +3,7 @@
   "displayName": "Comment Translator (CPA)",
   "description": "Translate code comments with your own Claude/OpenAI-compatible CPA gateway. Inserts the translation under each original comment, with one-click cleanup.",
   "version": "0.1.0",
-  "publisher": "your-publisher-id",
+  "publisher": "llwllw",
   "license": "MIT",
   "engines": {
     "vscode": "^1.85.0"
@@ -239,10 +239,13 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/your-username/vscode-extention.git"
+    "url": "https://github.com/llwllw/vscode-extention.git"
   },
   "bugs": {
-    "url": "https://github.com/your-username/vscode-extention/issues"
+    "url": "https://github.com/llwllw/vscode-extention/issues"
   },
-  "homepage": "https://github.com/your-username/vscode-extention#readme"
+  "homepage": "https://github.com/llwllw/vscode-extention#readme",
+  "author": {
+    "name": "llwllw"
+  }
 }
