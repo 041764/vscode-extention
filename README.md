@@ -14,6 +14,7 @@ Works with any gateway that speaks one of those two protocols: a self-hosted pro
 - Clean by default — no marker text is appended to your file.
 - Built-in scanner understands comments in ~40 languages and does **not** mistake `"//"` inside strings, regexes or template literals for comments.
 - Skips shebangs, license headers, and directives such as `eslint-disable`, `@ts-ignore`, `noqa`.
+- Translates Python docstrings — and leaves triple-quoted *data* strings alone.
 - Batched, concurrent requests with retry/backoff and a cancellable progress notification.
 - API key stored in VS Code **SecretStorage** (not in settings.json, not in the repo).
 - Output channel with full request/response timing for debugging your gateway.

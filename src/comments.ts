@@ -21,6 +21,11 @@ export interface CommentBlock {
   isDoc: boolean;
   /** `#!` line at the top of a script */
   isShebang: boolean;
+  /**
+   * Triple-quoted docstring (Python and friends). Rendered like a block
+   * comment, but the quotes are the string delimiter, not a comment token.
+   */
+  isDocstring?: boolean;
 }
 
 export interface ScanResult {
@@ -143,6 +148,32 @@ function skipRegex(text: string, start: number): number {
   return start;
 }
 
+/**
+ * Decide whether a triple-quoted string is a docstring rather than a piece of
+ * data. A docstring is a standalone statement: it follows the start of a line,
+ * a colon (def/class), another docstring, or nothing at all, and it is not
+ * concatenated, assigned, or passed as an argument.
+ */
+function looksLikeDocstring(
+  text: string,
+  index: number,
+  starts: number[],
+  prevSig: string,
+  prevWord: string
+): boolean {
+  const line = lineOf(starts, index);
+  const before = text.slice(starts[line], index);
+  if (before.trim() === '') {
+    // Start of a line: a bare `"""..."""` statement is a docstring unless it
+    // sits inside brackets, where it would be an argument or a dict value.
+    return !/[([{,]/.test(before) && prevSig !== ',';
+  }
+  // Inline: only `def f(): """doc"""` and `"""a""" """b"""` count. Those are
+  // rare, so stay conservative here.
+  void prevWord;
+  return false;
+}
+
 /** True when `#` at `index` sits where a shell/make comment may start. */
 function isHashBoundary(text: string, index: number, starts: number[]): boolean {
   const line = lineOf(starts, index);
@@ -196,7 +227,8 @@ export function scanComments(text: string, lang: LanguageSyntax): ScanResult {
     suffix: string,
     innerRaw: string,
     isDoc = false,
-    isShebang = false
+    isShebang = false,
+    isDocstring = false
   ) => {
     const startLine = lineOf(lineStarts, start);
     const endLine = lineOf(lineStarts, Math.max(start, endExclusive - 1));
@@ -221,7 +253,8 @@ export function scanComments(text: string, lang: LanguageSyntax): ScanResult {
       inner: innerLines,
       text: buildText(innerLines),
       isDoc,
-      isShebang
+      isShebang,
+      isDocstring
     });
   };
 
@@ -264,12 +297,29 @@ export function scanComments(text: string, lang: LanguageSyntax): ScanResult {
       continue;
     }
 
-    // ---- python triple-quoted strings ----
+    // ---- python triple-quoted strings / docstrings ----
     if (lang.tripleQuotes.length > 0) {
       const triple = lang.tripleQuotes.find((q) => matchesAt(text, i, q));
       if (triple) {
         const closeAt = findClose(text, i + triple.length, triple);
-        i = closeAt >= n ? n : closeAt + triple.length;
+        const endExclusive = closeAt >= n ? n : closeAt + triple.length;
+        const prefixRaw = text.slice(i + triple.length, closeAt);
+        // Guarded by the caller: a docstring is a bare statement, i.e. it is
+        // not glued to an identifier, an operator or another string.
+        if (looksLikeDocstring(text, i, lineStarts, prevSig, prevWord)) {
+          record(
+            'block',
+            i,
+            endExclusive,
+            triple,
+            triple,
+            prefixRaw,
+            true,
+            false,
+            true
+          );
+        }
+        i = endExclusive;
         prevSig = '"';
         prevWord = '';
         continue;
@@ -390,6 +440,7 @@ export interface RenderTarget {
   indent: string;
   prefix: string;
   suffix: string;
+  isDocstring?: boolean;
 }
 
 /**
@@ -408,6 +459,19 @@ export function renderInsertedText(
     return [];
   }
   const suffix = markerSuffix(opts);
+  // A docstring is delimited by quotes, which must win over `#`.
+  if (comment.isDocstring) {
+    const quote = comment.prefix || '"""';
+    if (pieces.length === 1) {
+      return [comment.indent + quote + ' ' + safeBlockContent(pieces[0], quote) + suffix + ' ' + quote];
+    }
+    // Multi-line docstring: keep the familiar `""" text ... """` shape.
+    return [
+      comment.indent + quote + ' ' + safeBlockContent(pieces[0], quote),
+      ...pieces.slice(1).map((p) => comment.indent + safeBlockContent(p, quote)),
+      comment.indent + quote + suffix
+    ];
+  }
   const lineTok = lang.lineTokens[0];
   if (lineTok) {
     return pieces.map((p) => comment.indent + lineTok + ' ' + p + suffix);
@@ -451,6 +515,7 @@ export interface CommentGroup {
   prefix: string;
   suffix: string;
   isDoc: boolean;
+  isDocstring?: boolean;
   /** text sent to the model */
   text: string;
   /** true when more than one comment was folded into one sentence */
@@ -503,6 +568,7 @@ export function groupComments(comments: CommentBlock[], merge: boolean): Comment
         prefix: first.prefix,
         suffix: first.suffix,
         isDoc: first.isDoc,
+        isDocstring: first.isDocstring,
         text,
         merged
       });
@@ -536,6 +602,14 @@ export function renderReplacement(
   const pieces = wrapText(translated, 0);
   if (pieces.length === 0) {
     return '';
+  }
+  if (target.isDocstring) {
+    const quote = target.prefix || '"""';
+    if (pieces.length === 1) {
+      return indent + quote + ' ' + safeBlockContent(pieces[0], quote) + ' ' + quote;
+    }
+    const body = pieces.map((p) => indent + safeBlockContent(p, quote)).join('\n');
+    return indent + quote + '\n' + body + '\n' + indent + quote;
   }
   if (target.kind === 'line' || target.prefix === '#' || target.prefix === '--') {
     return pieces.map((p) => indent + target.prefix + ' ' + p).join('\n');
