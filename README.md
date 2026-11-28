@@ -125,26 +125,44 @@ npm run package   # produces comment-translator-0.1.0.vsix
 
 ## Releasing
 
-Bump the version, push a tag, and the GitHub Actions workflow publishes for you
-(`.github/workflows/release.yml`):
+Publishing uses **Trusted Publishing (OIDC)** — no PAT is stored in the repo.
+Bump the version, push a tag, and the workflow publishes for you:
 
 ```bash
 npm version patch        # or minor / major
 git push --follow-tags
 ```
 
-Requirements:
+`.github/workflows/release.yml` then runs tests, packages, publishes with
+`vsce publish --oidc`, and attaches the `.vsix` to a GitHub release.
 
-- `package.json` → `publisher` must match your Marketplace publisher id, and
-  `repository` must point at this repo.
-- Repository secret `VSCE_PAT`: an Azure DevOps PAT with **Marketplace → Manage**.
-- Optional repository secret `OVSX_PAT` for Open VSX; that step is skipped when unset.
+### One-time setup: Trusted Publishing policy
 
-Manual equivalent:
+1. Open <https://marketplace.visualstudio.com/manage/publishers/llwllw/trustedpublishing>
+2. Select **Trusted Publishing** → **Create** and fill in:
+
+   | Field | Value |
+   | --- | --- |
+   | Policy name | `Release workflow` |
+   | Repository owner | `041764` |
+   | Repository | `vscode-extention` |
+   | Workflow | `release.yml` |
+   | Environment | *(empty)* |
+
+3. Make sure `package.json` → `publisher` matches the Marketplace publisher
+   (`llwllw`).
+
+The workflow job must have `id-token: write` permission — already set.
+
+> Requires **vsce 4.x** (`npx @vscode/vsce@4`). vsce 3.x has no `--oidc` flag.
+> The Marketplace credential expires after 15 minutes and each OIDC token can
+> be exchanged only once, so a re-run always requests a fresh one.
+
+To publish manually from a local machine you still need a PAT:
 
 ```bash
-npx @vscode/vsce login <publisher>
-npx @vscode/vsce publish patch
+npx @vscode/vsce@4 login llwllw
+npx @vscode/vsce@4 publish patch
 ```
 
 ## License
